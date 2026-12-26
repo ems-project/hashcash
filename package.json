@@ -22,7 +22,7 @@
     "url": "https://github.com/ems-project/hashcash/issues"
   },
   "dependencies": {
-    "crypto-js": "^3.1.9-1"
+    "crypto-js": "^4.2.0"
   },
   "homepage": "https://github.com/ems-project/hashcash#readme",
   "devDependencies": {
