@@ -4,6 +4,7 @@
   "description": " by the elasticms skeleton, but can be used for other purpose",
   "main": "dist/index.js",
   "scripts": {
+    "test": "node --test test/hashcash.test.cjs",
     "dev": "webpack --mode development",
     "prod": "webpack --mode production"
   },
