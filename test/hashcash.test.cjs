@@ -141,14 +141,13 @@ for (const [name, response, expected] of [
     ['malformed JSON', '<html>', /^SyntaxError/]
 ]) {
     test(name, t => {
-        const { request, success, error } = submitted(t);
+        const { form, request, success, error } = submitted(t);
         request.responseText = response;
         request.dispatchEvent(new Event('load'));
         assert.equal(success.mock.callCount(), 0);
         assert.equal(error.mock.callCount(), 1);
         const [target, message] = error.mock.calls[0].arguments;
-        // Legacy behavior: catch(e) shadows the submit event.
-        assert.equal(target, undefined);
+        assert.equal(target, form);
         if (expected instanceof RegExp) assert.match(message, expected);
         else assert.equal(message, expected);
     });

@@ -71,12 +71,12 @@ export default function hashcash(target, onSubmitCallback, onSuccessCallback, on
                     // noinspection ExceptionCaughtLocallyJS
                     throw evt.toString();
                 }
-            } catch(e) {
+            } catch(error) {
                 if (onErrorCallback) {
-                    onErrorCallback(e.target, e.toString());
+                    onErrorCallback(e.target, error.toString());
                 }
                 else {
-                    console.log(e.toString());
+                    console.log(error.toString());
                 }
             }
 
