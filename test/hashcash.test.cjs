@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const hashcash = require('../src/index.js').default;
+const hashcash = require('..');
 
 function makeForm(attributes = {}) {
     return {
@@ -152,3 +152,16 @@ for (const [name, response, expected] of [
         else assert.equal(message, expected);
     });
 }
+
+test('ES module exposes the default initializer', async () => {
+    const { default: initialize } = await import('@elasticms/hashcash');
+    assert.equal(typeof initialize, 'function');
+});
+
+test('standalone script exposes hashcash in the browser', () => {
+    const { readFileSync } = require('node:fs');
+    const { runInNewContext } = require('node:vm');
+    const browser = {};
+    runInNewContext(readFileSync(require.resolve('..'), 'utf8'), browser);
+    assert.equal(typeof browser.hashcash, 'function');
+});

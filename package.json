@@ -1,12 +1,16 @@
 {
   "name": "@elasticms/hashcash",
   "version": "1.0.9",
-  "description": " by the elasticms skeleton, but can be used for other purpose",
-  "main": "dist/index.js",
+  "description": "Browser-side Hashcash proof of work for HTML forms",
+  "main": "./dist/main.js",
   "scripts": {
-    "test": "node --test test/hashcash.test.cjs",
-    "dev": "webpack --mode development",
-    "prod": "webpack --mode production"
+    "dev": "vite build --minify=false && tsc",
+    "build": "vite build && tsc",
+    "prod": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/hashcash.test.cjs && npm run test:types",
+    "prepack": "npm run build",
+    "test:types": "tsc --ignoreConfig --strict --module nodenext --noEmit test/types/import.mts test/types/require.cts"
   },
   "repository": {
     "type": "git",
@@ -22,18 +26,30 @@
   "bugs": {
     "url": "https://github.com/ems-project/hashcash/issues"
   },
-  "dependencies": {
-    "crypto-js": "^3.1.9-1"
-  },
   "homepage": "https://github.com/ems-project/hashcash#readme",
   "devDependencies": {
-    "@babel/core": "^7.6.2",
-    "@babel/preset-env": "^7.6.2",
-    "babel-loader": "^8.0.6",
-    "babel-plugin-syntax-dynamic-import": "^6.18.0",
-    "html-webpack-plugin": "^3.2.0",
-    "webpack": "^4.41.0",
-    "webpack-cli": "^3.3.9",
-    "webpack-dev-server": "^3.8.1"
-  }
+    "@types/crypto-js": "^4.2.2",
+    "crypto-js": "^4.2.0",
+    "typescript": "^6.0.0",
+    "vite": "^8.0.0"
+  },
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/main.d.cts",
+        "default": "./dist/main.js"
+      },
+      "default": "./dist/index.mjs"
+    },
+    "./dist/*": "./dist/*"
+  },
+  "files": [
+    "dist"
+  ]
 }
