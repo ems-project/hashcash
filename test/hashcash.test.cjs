@@ -25,11 +25,35 @@ function setup(t, forms, delimiter) {
     const pending = [];
     const callbacks = {
         submit: t.mock.fn(), success: t.mock.fn(),
-        error: t.mock.fn(), progress: t.mock.fn()
+        error: t.mock.fn(), progress: t.mock.fn(), proof: t.mock.fn()
     };
     t.mock.method(console, 'log', () => {});
     t.mock.method(globalThis, 'setTimeout', (fn, delay, ...args) => {
         pending.push({ delay, run: () => fn(...args) });
+    });
+
+    // Execute Vite's inline worker in an isolated context with a deterministic clock.
+    const workers = [];
+    const originalWorker = globalThis.Worker;
+    globalThis.Worker = class {
+        constructor(url) {
+            workers.push(this);
+            this.source = decodeURIComponent(url.slice(url.indexOf(',') + 1));
+        }
+        postMessage(data) { this.input = data; }
+        terminate() { this.terminated = true; }
+        run() {
+            let time = 0;
+            const self = { postMessage: data => this.onmessage({ data }) };
+            require('node:vm').runInNewContext(this.source, {
+                self, Math, TextEncoder, performance: { now: () => time += 100 }
+            });
+            self.onmessage({ data: this.input });
+        }
+    };
+    t.after(() => {
+        if (originalWorker === undefined) delete globalThis.Worker;
+        else globalThis.Worker = originalWorker;
     });
 
     const originalXHR = globalThis.XMLHttpRequest;
@@ -55,8 +79,8 @@ function setup(t, forms, delimiter) {
             return forms;
         }
     };
-    hashcash(target, callbacks.submit, callbacks.success, callbacks.error, callbacks.progress, delimiter);
-    return { requests, pending, callbacks };
+    const controller = hashcash(target, callbacks.submit, callbacks.success, callbacks.error, callbacks.progress, delimiter, callbacks.proof);
+    return { requests, pending, callbacks, controller, workers };
 }
 
 // Each sequence is bounded so a regression cannot leave the proof loop running.
@@ -86,12 +110,22 @@ test('submit is intercepted and the POST is deferred for 50 ms', t => {
 
 test('default SHA256 retries, stores the proof and reuses it on resubmission', t => {
     const form = makeForm();
-    const { requests, pending } = setup(t, [form]);
+    const { requests, pending, workers, callbacks } = setup(t, [form]);
     // SHA256 prefixes for the two candidates are 0001 and 0000.
     const random = fixedRandom(t, 7261, 63764);
     for (let i = 0; i < 2; i++) {
         form.submit();
         pending[i].run();
+        assert.equal(workers.length, 1);
+        if (i === 0) {
+            assert.equal(requests.length, 0);
+            workers[0].run();
+            assert.ok(workers[0].terminated);
+            assert.deepEqual(callbacks.proof.mock.calls.map(call => call.arguments), [
+                [form, { attempts: 1, elapsedMs: 100, done: false }],
+                [form, { attempts: 2, elapsedMs: 200, done: true }]
+            ]);
+        }
         assert.equal(random.mock.callCount(), 2);
         assert.equal(form.getAttribute('data-hashcash-value'), '4|test|26t5ljtt9');
         assert.equal(requests[i].headers['X-Hashcash'], '4|test|26t5ljtt9');
@@ -100,10 +134,12 @@ test('default SHA256 retries, stores the proof and reuses it on resubmission', t
 
 test('algorithm, difficulty and separator can be overridden', t => {
     const form = makeForm({ 'data-hashalgo': 'sha1', 'data-hashnoun': '1' });
-    const { requests, pending } = setup(t, [form], ':');
+    const { requests, pending, workers, callbacks } = setup(t, [form], ':');
     fixedRandom(t, 1, 47);
     form.submit();
     pending[0].run();
+    workers[0].run();
+    assert.equal(callbacks.error.mock.callCount(), 0);
     assert.equal(requests[0].headers['X-Hashcash'], '1:test:0023a98uxr');
 });
 
@@ -164,4 +200,66 @@ test('standalone script exposes hashcash in the browser', () => {
     const browser = {};
     runInNewContext(readFileSync(require.resolve('..'), 'utf8'), browser);
     assert.equal(typeof browser.hashcash, 'function');
+});
+
+test('cancel before startup only affects the selected form', t => {
+    const first = makeForm();
+    const second = makeForm({ 'data-hashcash-value': 'cached' });
+    const { pending, workers, controller, requests } = setup(t, [first, second]);
+    first.submit();
+    second.submit();
+    assert.equal(controller.cancel(first), true);
+    assert.equal(controller.cancel(first), false);
+    pending.forEach(timer => timer.run());
+    assert.equal(workers.length, 0);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].body.form, second);
+    assert.equal(controller.cancel(second), false);
+});
+
+test('cancel terminates the worker and ignores late replies after retry', t => {
+    const form = makeForm();
+    const { pending, workers, controller, requests, callbacks } = setup(t, [form]);
+    form.submit();
+    pending[0].run();
+    form.submit();
+    assert.equal(pending.length, 1);
+    assert.equal(controller.cancel(form), true);
+    assert.ok(workers[0].terminated);
+    form.submit();
+    pending[1].run();
+    workers[0].onmessage({ data: { proof: 'stale' } });
+    assert.equal(form.getAttribute('data-hashcash-value'), null);
+    assert.equal(requests.length, 0);
+    assert.equal(callbacks.proof.mock.callCount(), 0);
+    fixedRandom(t, 63764);
+    workers[1].run();
+    assert.equal(requests.length, 1);
+});
+
+for (const attributes of [{ 'data-hashalgo': 'unknown' }, { 'data-hashnoun': '65' }]) {
+    test('invalid configuration reports an error: ' + JSON.stringify(attributes), t => {
+        const form = makeForm(attributes);
+        const { pending, workers, requests, callbacks } = setup(t, [form]);
+        form.submit();
+        pending[0].run();
+        fixedRandom(t);
+        workers[0].run();
+        assert.equal(callbacks.error.mock.calls[0].arguments[0], form);
+        assert.ok(workers[0].terminated);
+        assert.equal(requests.length, 0);
+    });
+}
+
+test('worker errors release the form and reach the error callback', t => {
+    const form = makeForm();
+    const { pending, workers, callbacks, requests } = setup(t, [form]);
+    form.submit();
+    pending[0].run();
+    workers[0].onerror({ message: 'Worker blocked' });
+    assert.ok(workers[0].terminated);
+    assert.deepEqual(callbacks.error.mock.calls[0].arguments, [form, 'Worker blocked']);
+    assert.equal(requests.length, 0);
+    form.submit();
+    assert.equal(pending.length, 2);
 });
