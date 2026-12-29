@@ -1,6 +1,6 @@
 {
   "name": "@elasticms/hashcash",
-  "version": "1.0.9",
+  "version": "2.0.0",
   "description": "Browser-side Hashcash proof of work for HTML forms",
   "main": "./dist/main.js",
   "scripts": {
